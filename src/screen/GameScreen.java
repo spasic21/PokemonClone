@@ -17,7 +17,7 @@ public class GameScreen extends Screen {
 
         menuScreen = new MenuScreen(handler);
 
-        handler.setWorld(new World(handler, Location.World, 1240, 1816, EntityDirection.DOWN));
+        handler.setWorld(new World(handler, Location.World, "PlayerHouseExitSpawn", EntityDirection.DOWN));
     }
 
     @Override

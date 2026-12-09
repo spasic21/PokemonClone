@@ -19,6 +19,15 @@ public class PlayerKeyInput extends KeyInput {
         super(handler);
     }
 
+    private EntityDirection oppositeDirection(EntityDirection dir) {
+        return switch (dir) {
+            case UP    -> EntityDirection.DOWN;
+            case DOWN  -> EntityDirection.UP;
+            case LEFT  -> EntityDirection.RIGHT;
+            case RIGHT -> EntityDirection.LEFT;
+        };
+    }
+
     @Override
     public void keyPressed(KeyEvent e) {
         int key = e.getKeyCode();
@@ -67,18 +76,29 @@ public class PlayerKeyInput extends KeyInput {
         if (key == KeyEvent.VK_J) {
             NPC targetNpc = null;
 
-            // Direct collision (adjacent NPC)
-            if (handler.isEntityCollision() && handler.getCurrentNpc() != null) {
-                targetNpc = handler.getCurrentNpc();
+            var player = handler.getWorld().getEntityManager().getPlayer();
+            int facingGX = player.getGridX();
+            int facingGY = player.getGridY();
+            switch (player.getEntityDirection()) {
+                case UP    -> facingGY--;
+                case DOWN  -> facingGY++;
+                case LEFT  -> facingGX--;
+                case RIGHT -> facingGX++;
             }
 
-            // Interaction zone (e.g. NPC behind a counter)
+            // Check the cell directly in front of the player
+            for (Entity entity : handler.getWorld().getEntityManager().getEntities()) {
+                if (entity instanceof NPC npc && npc.getGridX() == facingGX && npc.getGridY() == facingGY) {
+                    targetNpc = npc;
+                    break;
+                }
+            }
+
+            // Fallback: interaction zone (e.g. NPC behind a counter, range > 1)
             if (targetNpc == null) {
-                int stw = handler.getWorld().getScaledTileWidth();
-                int sth = handler.getWorld().getScaledTileHeight();
-                Rectangle playerBounds = handler.getWorld().getEntityManager().getPlayer().getBounds(false);
+                Rectangle playerBounds = player.getBounds(false);
                 for (Entity entity : handler.getWorld().getEntityManager().getEntities()) {
-                    if (entity instanceof NPC npc && npc.getInteractionZone(stw, sth).intersects(playerBounds)) {
+                    if (entity instanceof NPC npc && npc.getInteractionZone().intersects(playerBounds)) {
                         targetNpc = npc;
                         break;
                     }
@@ -87,15 +107,7 @@ public class PlayerKeyInput extends KeyInput {
 
             if (targetNpc != null) {
                 SoundManager.playSound("ButtonSound");
-                float px = handler.getWorld().getEntityManager().getPlayer().getX();
-                float py = handler.getWorld().getEntityManager().getPlayer().getY();
-                float deltaX = px - targetNpc.getX();
-                float deltaY = py - targetNpc.getY();
-                if (Math.abs(deltaX) > Math.abs(deltaY)) {
-                    targetNpc.setEntityDirection(deltaX > 0 ? EntityDirection.RIGHT : EntityDirection.LEFT);
-                } else {
-                    targetNpc.setEntityDirection(deltaY > 0 ? EntityDirection.DOWN : EntityDirection.UP);
-                }
+                targetNpc.setEntityDirection(oppositeDirection(player.getEntityDirection()));
                 handler.setCurrentNpc(targetNpc);
                 handler.getDialogueScreen().startDialogue(targetNpc);
                 handler.getGame().setGameState(GameState.Dialogue);

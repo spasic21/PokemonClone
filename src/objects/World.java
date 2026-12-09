@@ -47,7 +47,9 @@ public class World {
 
         try {
             loadTileMap();
-            this.entityManager = new EntityManager(handler, new Player(handler, spawnX, spawnY, 72, 72, entityDirection, ObjectId.Player));
+            Player player = new Player(handler, spawnX, spawnY, 72, 72, entityDirection, ObjectId.Player);
+            player.initGrid(scaledTileWidth, scaledTileHeight);
+            this.entityManager = new EntityManager(handler, player);
             camera.update(entityManager.getPlayer());
             spawnNpcs();
         } catch(Exception e) {
@@ -93,7 +95,9 @@ public class World {
                 System.err.println("Spawn point '" + spawnPointName + "' not found in " + location + " — spawning at origin");
             }
 
-            this.entityManager = new EntityManager(handler, new Player(handler, spawnX, spawnY, 72, 72, entityDirection, ObjectId.Player));
+            Player player = new Player(handler, spawnX, spawnY, 72, 72, entityDirection, ObjectId.Player);
+            player.initGrid(scaledTileWidth, scaledTileHeight);
+            this.entityManager = new EntityManager(handler, player);
             camera.update(entityManager.getPlayer());
             spawnNpcs();
         } catch(Exception e) {
@@ -111,36 +115,36 @@ public class World {
                 System.err.println("NPC not found in database: " + spawn.npcId());
                 continue;
             }
-            int[] freeTile = findFreeSpawnTile(spawn.tileX(), spawn.tileY(), spawn.npcId());
-            if (freeTile == null) {
-                System.err.println("No free tile found for NPC: " + spawn.npcId() + " near (" + spawn.tileX() + ", " + spawn.tileY() + ") — skipping");
+            int spawnCellX = spawn.tileX() / 2;
+            int spawnCellY = spawn.tileY() / 2;
+            int[] freeCell = findFreeSpawnCell(spawnCellX, spawnCellY);
+            if (freeCell == null) {
+                System.err.println("No free cell found for NPC: " + spawn.npcId() + " near cell (" + spawnCellX + ", " + spawnCellY + ") — skipping");
                 continue;
             }
-            float x = freeTile[0] * scaledTileWidth;
-            float y = freeTile[1] * scaledTileHeight;
-            if (freeTile[0] != spawn.tileX() || freeTile[1] != spawn.tileY()) {
-                System.out.println("NPC '" + spawn.npcId() + "' moved from (" + spawn.tileX() + "," + spawn.tileY() + ") to (" + freeTile[0] + "," + freeTile[1] + ") to avoid collision");
+            float x = freeCell[0] * 2 * scaledTileWidth;
+            float y = freeCell[1] * 2 * scaledTileHeight;
+            if (freeCell[0] != spawnCellX || freeCell[1] != spawnCellY) {
+                System.out.println("NPC '" + spawn.npcId() + "' moved from cell (" + spawnCellX + "," + spawnCellY + ") to (" + freeCell[0] + "," + freeCell[1] + ") to avoid collision");
             }
-            entityManager.addEntity(new NPC(handler, x, y, 72, 72, data, ObjectId.NPC));
+            NPC npc = new NPC(handler, x, y, 72, 72, data, ObjectId.NPC);
+            npc.initGrid(scaledTileWidth, scaledTileHeight);
+            entityManager.addEntity(npc);
         }
     }
 
     /**
-     * Searches outward from (tileX, tileY) in expanding rings for a tile that has no RestrictionTile.
-     * Returns the tile coordinates as [x, y], or null if none found within the search radius.
+     * Searches outward from movement cell (cellX, cellY) in expanding rings for a fully walkable cell.
+     * Returns the cell coordinates as [x, y], or null if none found within the search radius.
      */
-    private int[] findFreeSpawnTile(int tileX, int tileY, String npcId) {
-        final int MAX_RADIUS = 5;
+    private int[] findFreeSpawnCell(int cellX, int cellY) {
+        final int MAX_RADIUS = 3;
         for (int radius = 0; radius <= MAX_RADIUS; radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dy = -radius; dy <= radius; dy++) {
                     if (Math.abs(dx) != radius && Math.abs(dy) != radius) continue; // only check ring edge
-                    int tx = tileX + dx;
-                    int ty = tileY + dy;
-                    if (tx < 0 || ty < 0 || tx >= mapCols || ty >= mapRows) continue;
-                    Tile collision = collisionLayer[tx][ty];
-                    if (collision == null || collision.getId() != ObjectId.RestrictionTile) {
-                        return new int[]{tx, ty};
+                    if (isMoveCellWalkable(cellX + dx, cellY + dy)) {
+                        return new int[]{cellX + dx, cellY + dy};
                     }
                 }
             }
@@ -247,6 +251,24 @@ public class World {
 
     public Tile getCollisionTile(int x, int y) {
         return collisionLayer[x][y];
+    }
+
+    /**
+     * Returns true if all base tiles in the 2x2 movement cell are within bounds and walkable.
+     */
+    public boolean isMoveCellWalkable(int gridX, int gridY) {
+        int baseTileX = gridX * 2;
+        int baseTileY = gridY * 2;
+        for (int dx = 0; dx < 2; dx++) {
+            for (int dy = 0; dy < 2; dy++) {
+                int tx = baseTileX + dx;
+                int ty = baseTileY + dy;
+                if (tx < 0 || ty < 0 || tx >= mapCols || ty >= mapRows) return false;
+                Tile tile = collisionLayer[tx][ty];
+                if (tile != null && tile.getId() == ObjectId.RestrictionTile) return false;
+            }
+        }
+        return true;
     }
 
     public Camera getCamera() {

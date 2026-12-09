@@ -26,8 +26,6 @@ public class Handler {
 
     private World pendingWorld;
 
-    private boolean entityCollision = false;
-
     private NPC currentNpc;
 
     private int transitionType;
@@ -109,14 +107,6 @@ public class Handler {
             this.world = pendingWorld;
             this.pendingWorld = null;
         }
-    }
-
-    public boolean isEntityCollision() {
-        return entityCollision;
-    }
-
-    public void setEntityCollision(boolean entityCollision) {
-        this.entityCollision = entityCollision;
     }
 
     public NPC getCurrentNpc() {

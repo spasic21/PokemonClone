@@ -30,6 +30,9 @@ public class TileMapLoader {
     private int tileWidth;
     private int tileHeight;
     private final int SCALE = 5;
+    // Tile ids from CollisionLayer.tsx (firstgid 3265): restriction, grass, door
+    private static final int COLLISION_TILE_FIRST_ID = 3265;
+    private static final int COLLISION_TILE_LAST_ID = 3267;
     private Tile[][] tileLayer1;
     private Tile[][] tileLayer2;
     private Tile[][] tileLayer3;
@@ -81,10 +84,11 @@ public class TileMapLoader {
             if (!"tilelayer".equals(index.get("type"))) continue;
 
             layerData = (JSONArray) index.get("data");
+            String layerName = String.valueOf(index.get("name"));
             switch (tileLayerIndex) {
-                case 0 -> loadTiles(tileMapWidth, tileMapHeight, layerData, tileLayer1);
-                case 1 -> loadTiles(tileMapWidth, tileMapHeight, layerData, tileLayer2);
-                case 2 -> loadTiles(tileMapWidth, tileMapHeight, layerData, tileLayer3);
+                case 0 -> loadTiles(tileMapWidth, tileMapHeight, layerData, tileLayer1, layerName);
+                case 1 -> loadTiles(tileMapWidth, tileMapHeight, layerData, tileLayer2, layerName);
+                case 2 -> loadTiles(tileMapWidth, tileMapHeight, layerData, tileLayer3, layerName);
                 case 3 -> loadCollisionTiles(tileMapWidth, tileMapHeight, layerData, collisionLayer);
             }
             tileLayerIndex++;
@@ -141,10 +145,10 @@ public class TileMapLoader {
                     } catch (IllegalArgumentException e) {
                         System.err.println("Unknown targetLocation in map object '" + name + "': " + targetLocation);
                     }
-                } else if ("SpawnPoint".equals(type) && isPoint) {
-                    // Point spawn — convert to tile coords for spawn position
-                    int tileX = (int) Math.round(objX / tileWidth);
-                    int tileY = (int) Math.round(objY / tileHeight);
+                } else if ("SpawnPoint".equals(type)) {
+                    // Spawn — snap to the movement cell (2x2 base tiles) containing the object's position
+                    int tileX = toCellAlignedTile(objX, tileWidth);
+                    int tileY = toCellAlignedTile(objY, tileHeight);
                     spawnPoints.add(new MapSpawnPoint(name, tileX, tileY));
                 } else if ("NPC".equals(type) && isPoint) {
                     // NPC spawn point — position + npcId reference into npc_database.json
@@ -156,8 +160,8 @@ public class TileMapLoader {
                         }
                     }
                     if (npcId != null) {
-                        int tileX = (int) Math.round(objX / tileWidth);
-                        int tileY = (int) Math.round(objY / tileHeight);
+                        int tileX = toCellAlignedTile(objX, tileWidth);
+                        int tileY = toCellAlignedTile(objY, tileHeight);
                         npcSpawns.add(new MapNpcSpawn(npcId, tileX, tileY));
                     } else {
                         System.err.println("NPC object '" + name + "' is missing npcId property");
@@ -167,7 +171,17 @@ public class TileMapLoader {
         }
     }
 
-    private void loadTiles(int mapWidth, int mapHeight, JSONArray layerData, Tile[][] tileLayer) {
+    /**
+     * Converts a Tiled pixel coordinate to the base-tile index of the top-left tile
+     * of the movement cell (2x2 base tiles) containing it. Uses floor so any point
+     * inside a cell maps to that cell.
+     */
+    private static int toCellAlignedTile(double tiledPixel, int baseTileSize) {
+        int cellSize = baseTileSize * 2;
+        return (int) Math.floor(tiledPixel / cellSize) * 2;
+    }
+
+    private void loadTiles(int mapWidth, int mapHeight, JSONArray layerData, Tile[][] tileLayer, String layerName) {
         int count = 0;
         int scaleWidth = tileWidth * SCALE;
         int scaleHeight = tileHeight * SCALE;
@@ -176,9 +190,20 @@ public class TileMapLoader {
         int tileLocationY;
 
         int ratioX = Math.round((float) spriteSheet.getWidth() / tileWidth);
+        int ratioY = spriteSheet.getHeight() / tileHeight;
+        int tilesetTileCount = ratioX * ratioY;
         for (int i = 0; i < mapHeight; i++) {
             for (int j = 0; j < mapWidth; j++) {
                 int tileId = Integer.parseInt(String.valueOf(layerData.get(count)));
+
+                if (tileId > tilesetTileCount) {
+                    String hint = (tileId >= COLLISION_TILE_FIRST_ID && tileId <= COLLISION_TILE_LAST_ID)
+                            ? " This is a CollisionLayer tile painted on an art layer - erase it in Tiled and paint it on the collision layer (Tile Layer 4) instead."
+                            : " The tile id is outside the tileset image — check the map's tilesets in Tiled.";
+                    throw new IllegalStateException(String.format(
+                            "Invalid tile in %s, layer '%s' at tile (%d, %d): tile id %d does not exist in pokemon_crystal_tileset.png (%d tiles).%s",
+                            path, layerName, j, i, tileId, tilesetTileCount, hint));
+                }
 
                 if (tileId != 0) {
                     tileLocationX = tileId % ratioX;

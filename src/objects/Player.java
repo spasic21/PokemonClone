@@ -20,10 +20,6 @@ public class Player extends Entity {
     private static final Random RANDOM = new Random();
 
     private final Rectangle bounds = new Rectangle();
-    private final Rectangle collidingBounds = new Rectangle();
-
-    private int speed;
-    private float stepDistance = 0f;
 
     private Map<String, Animation> playerAnimations = new HashMap<>();
     private BufferedImage[][] playerActions = new BufferedImage[4][3];
@@ -32,7 +28,7 @@ public class Player extends Entity {
     public Player(Handler handler, float x, float y, int width, int height, EntityDirection entityDirection, ObjectId id) {
         super(handler, x, y, width, height, entityDirection, id);
 
-        this.speed = 4;
+        this.moveSpeed = 0.05f; // 20 frames per tile step — 80px / 20 = 4px/frame
 
         try {
             spriteSheet = new SpriteSheet("/player_sprite_sheet.png");
@@ -53,22 +49,41 @@ public class Player extends Entity {
     }
 
     private void loadAnimations() {
-        playerAnimations.put("playerWalkDown", new Animation(120, playerActions[0][0], playerActions[0][1], playerActions[0][2], playerActions[0][1]));
-        playerAnimations.put("playerWalkUp", new Animation(120, playerActions[1][0], playerActions[1][1], playerActions[1][2], playerActions[1][1]));
-        playerAnimations.put("playerWalkLeft", new Animation(120, playerActions[2][0], playerActions[2][1], playerActions[2][0], playerActions[2][1]));
-        playerAnimations.put("playerWalkRight", new Animation(120, playerActions[3][0], playerActions[3][1], playerActions[3][0], playerActions[3][1]));
+        playerAnimations.put("playerWalkDown",  new Animation(100, playerActions[0][0], playerActions[0][1], playerActions[0][2], playerActions[0][1]));
+        playerAnimations.put("playerWalkUp",    new Animation(100, playerActions[1][0], playerActions[1][1], playerActions[1][2], playerActions[1][1]));
+        playerAnimations.put("playerWalkLeft",  new Animation(100, playerActions[2][0], playerActions[2][1], playerActions[2][0], playerActions[2][1]));
+        playerAnimations.put("playerWalkRight", new Animation(100, playerActions[3][0], playerActions[3][1], playerActions[3][0], playerActions[3][1]));
     }
 
     @Override
     public void update() {
-        playerAnimations.get("playerWalkUp").update();
-        playerAnimations.get("playerWalkDown").update();
-        playerAnimations.get("playerWalkLeft").update();
-        playerAnimations.get("playerWalkRight").update();
+        // Only tick the animation for the direction the player is facing
+        if (entityState == EntityState.Walking) {
+            getActiveAnimation().update();
+        }
 
-        getKeyInput();
-        checkBattleEncounter();
-        move();
+        if (entityState == EntityState.Standing) {
+            EntityDirection requested = getRequestedDirection();
+            if (requested != null) {
+                entityDirection = requested;
+                tryMove(requested, handler.getWorld());
+            }
+        }
+
+        boolean stepCompleted = updateMovement();
+
+        if (stepCompleted) {
+            onStepCompleted();
+
+            // If key is still held, start the next step immediately (continuous walking)
+            if (entityState == EntityState.Standing) {
+                EntityDirection requested = getRequestedDirection();
+                if (requested != null) {
+                    entityDirection = requested;
+                    tryMove(requested, handler.getWorld());
+                }
+            }
+        }
     }
 
     @Override
@@ -76,129 +91,68 @@ public class Player extends Entity {
         BufferedImage image;
 
         if (entityState == EntityState.Walking) {
-            image = switch (entityDirection) {
-                case UP -> playerAnimations.get("playerWalkUp").getCurrentFrame();
-                case DOWN -> playerAnimations.get("playerWalkDown").getCurrentFrame();
-                case LEFT -> playerAnimations.get("playerWalkLeft").getCurrentFrame();
-                case RIGHT -> playerAnimations.get("playerWalkRight").getCurrentFrame();
-            };
+            image = getActiveAnimation().getCurrentFrame();
         } else {
-            image = switch (entityDirection) {
-                case UP -> {
-                    playerAnimations.get("playerWalkUp").setIndex(1);
-                    yield playerAnimations.get("playerWalkUp").getCurrentFrame();
-                }
-                case DOWN -> {
-                    playerAnimations.get("playerWalkDown").setIndex(1);
-                    yield playerAnimations.get("playerWalkDown").getCurrentFrame();
-                }
-                case LEFT -> {
-                    playerAnimations.get("playerWalkLeft").setIndex(1);
-                    yield playerAnimations.get("playerWalkLeft").getCurrentFrame();
-                }
-                default -> {
-                    playerAnimations.get("playerWalkRight").setIndex(1);
-                    yield playerAnimations.get("playerWalkRight").getCurrentFrame();
-                }
-            };
+            Animation anim = getActiveAnimation();
+            anim.setIndex(1);
+            image = anim.getCurrentFrame();
         }
 
         g.drawImage(image, renderX, renderY, width, height, null);
-
-//        g.setColor(Color.RED);
-//        g.drawRect(renderX + 15,
-//                renderY + (height / 2) + 5,
-//                getBounds(false).width,
-//                getBounds(false).height);
     }
 
     @Override
     public Rectangle getBounds(boolean isCollidingEntity) {
-        if (!isCollidingEntity) {
-            bounds.setBounds((int) x + 15, (int) y + (height / 2) + 5, (width / 2) + 5, (height / 2) - 5);
-            return bounds;
-        } else {
-            collidingBounds.setBounds((int) x + 10, (int) y + (height / 2) - 15, (width / 2) + 15, (height / 2) + 15);
-            return collidingBounds;
-        }
+        bounds.setBounds(gridX * moveTileW, gridY * moveTileH, moveTileW, moveTileH);
+        return bounds;
     }
 
-    private void getKeyInput() {
-        velX = 0;
-        velY = 0;
-
-        entityState = EntityState.Walking;
-
-        if (handler.getGameKeyInput().isUp()) {
-            entityDirection = EntityDirection.UP;
-            velY = -speed;
-            return;
-        }
-
-        if (handler.getGameKeyInput().isDown()) {
-            entityDirection = EntityDirection.DOWN;
-            velY = speed;
-            return;
-        }
-
-        if (handler.getGameKeyInput().isLeft()) {
-            entityDirection = EntityDirection.LEFT;
-            velX = -speed;
-            return;
-        }
-
-        if (handler.getGameKeyInput().isRight()) {
-            entityDirection = EntityDirection.RIGHT;
-            velX = speed;
-            return;
-        }
-
-        entityState = EntityState.Standing;
+    private Animation getActiveAnimation() {
+        return switch (entityDirection) {
+            case UP    -> playerAnimations.get("playerWalkUp");
+            case DOWN  -> playerAnimations.get("playerWalkDown");
+            case LEFT  -> playerAnimations.get("playerWalkLeft");
+            case RIGHT -> playerAnimations.get("playerWalkRight");
+        };
     }
 
-    private void checkBattleEncounter() {
+    private EntityDirection getRequestedDirection() {
+        if (handler.getGameKeyInput().isUp())    return EntityDirection.UP;
+        if (handler.getGameKeyInput().isDown())  return EntityDirection.DOWN;
+        if (handler.getGameKeyInput().isLeft())  return EntityDirection.LEFT;
+        if (handler.getGameKeyInput().isRight()) return EntityDirection.RIGHT;
+        return null;
+    }
+
+    private void onStepCompleted() {
         World world = handler.getWorld();
-        int scaledTileWidth = world.getScaledTileWidth();
-        int scaledTileHeight = world.getScaledTileHeight();
 
-        // Accumulate distance only while moving; reset on stop so partial steps don't carry over
-        if (entityState == EntityState.Walking) {
-            stepDistance += Math.abs(velX) + Math.abs(velY);
-        } else {
-            stepDistance = 0f;
-        }
-
-        boolean stepCompleted = stepDistance >= scaledTileWidth;
-        if (stepCompleted) {
-            stepDistance -= scaledTileWidth;
-        }
-
-        Rectangle playerBounds = getBounds(false);
-        int startTileX = Math.max(0, playerBounds.x / scaledTileWidth);
-        int startTileY = Math.max(0, playerBounds.y / scaledTileHeight);
-        int endTileX = Math.min(world.getMapCols() - 1, (playerBounds.x + playerBounds.width) / scaledTileWidth);
-        int endTileY = Math.min(world.getMapRows() - 1, (playerBounds.y + playerBounds.height) / scaledTileHeight);
-
-        // Check grass encounters
-        for (int tileX = startTileX; tileX <= endTileX; tileX++) {
-            for (int tileY = startTileY; tileY <= endTileY; tileY++) {
-                Tile tile = world.getCollisionTile(tileX, tileY);
-                if (tile == null || tile.getId() != ObjectId.GrassTile || !stepCompleted) continue;
-
-                int randomNumber = RANDOM.nextInt(199) + 1;
-                if (randomNumber == 5) {
-                    entityState = EntityState.Standing;
-                    stepDistance = 0f;
-                    handler.getGameKeyInput().resetKeys();
-                    handler.setNextTransition(RANDOM.nextInt(3) + 1, GameState.Battle);
-                    return;
+        // Check grass encounter — test all 4 base tiles in the 2x2 movement cell
+        int baseTileX = gridX * 2;
+        int baseTileY = gridY * 2;
+        outer:
+        for (int dx = 0; dx < 2; dx++) {
+            for (int dy = 0; dy < 2; dy++) {
+                Tile tile = world.getCollisionTile(baseTileX + dx, baseTileY + dy);
+                if (tile != null && tile.getId() == ObjectId.GrassTile) {
+                    int roll = RANDOM.nextInt(199) + 1;
+                    if (roll == 5) {
+                        entityState = EntityState.Standing;
+                        handler.getGameKeyInput().resetKeys();
+                        handler.setNextTransition(RANDOM.nextInt(3) + 1, GameState.Battle);
+                        return;
+                    }
+                    break outer;
                 }
             }
         }
 
-        // Check map transitions
+        // Check map transitions — fire if the trigger overlaps any part of the player's movement cell.
+        // Rectangle.intersects is edge-exclusive, so a trigger only touching a neighbouring cell's edge won't fire.
+        Rectangle cellBounds = getBounds(false);
+
         for (MapTransitionPoint point : world.getTransitionPoints()) {
-            if (point.triggerBounds().intersects(playerBounds)) {
+            if (point.triggerBounds().intersects(cellBounds)) {
                 handler.getGameKeyInput().resetKeys();
                 handler.setPendingWorld(new World(handler, point.targetLocation(), point.targetPoint(), this.entityDirection));
                 handler.setNextTransition(1, GameState.Game);

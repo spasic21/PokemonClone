@@ -24,6 +24,8 @@ public class NPC extends Entity {
 
     private final NpcData npcData;
 
+    private final Rectangle bounds = new Rectangle();
+
     // Constructor used by data-driven spawn system
     public NPC(Handler handler, float x, float y, int width, int height, NpcData npcData, ObjectId id) {
         super(handler, x, y, width, height, npcData.getDirection(), id);
@@ -64,10 +66,10 @@ public class NPC extends Entity {
     }
 
     private void loadAnimations() {
-        animations.put("walkDown",  new Animation(120, actions[0][0], actions[0][1], actions[0][2], actions[0][1]));
-        animations.put("walkUp",    new Animation(120, actions[1][0], actions[1][1], actions[1][2], actions[1][1]));
-        animations.put("walkLeft",  new Animation(120, actions[2][0], actions[2][1], actions[2][0], actions[2][1]));
-        animations.put("walkRight", new Animation(120, actions[3][0], actions[3][1], actions[3][0], actions[3][1]));
+        animations.put("walkDown",  new Animation(83, actions[0][0], actions[0][1], actions[0][2], actions[0][1]));
+        animations.put("walkUp",    new Animation(83, actions[1][0], actions[1][1], actions[1][2], actions[1][1]));
+        animations.put("walkLeft",  new Animation(83, actions[2][0], actions[2][1], actions[2][0], actions[2][1]));
+        animations.put("walkRight", new Animation(83, actions[3][0], actions[3][1], actions[3][0], actions[3][1]));
     }
 
     /**
@@ -85,10 +87,11 @@ public class NPC extends Entity {
 
     @Override
     public void update() {
-        animations.get("walkUp").update();
-        animations.get("walkDown").update();
-        animations.get("walkLeft").update();
-        animations.get("walkRight").update();
+        // Only tick the active animation; NPCs are currently static
+        if (entityState == EntityState.Walking) {
+            getActiveAnimation().update();
+            updateMovement();
+        }
     }
 
     @Override
@@ -96,62 +99,40 @@ public class NPC extends Entity {
         BufferedImage image;
 
         if (entityState == EntityState.Walking) {
-            image = switch (entityDirection) {
-                case UP    -> animations.get("walkUp").getCurrentFrame();
-                case DOWN  -> animations.get("walkDown").getCurrentFrame();
-                case LEFT  -> animations.get("walkLeft").getCurrentFrame();
-                case RIGHT -> animations.get("walkRight").getCurrentFrame();
-            };
+            image = getActiveAnimation().getCurrentFrame();
         } else {
-            image = switch (entityDirection) {
-                case UP -> {
-                    animations.get("walkUp").setIndex(1);
-                    yield animations.get("walkUp").getCurrentFrame();
-                }
-                case DOWN -> {
-                    animations.get("walkDown").setIndex(1);
-                    yield animations.get("walkDown").getCurrentFrame();
-                }
-                case LEFT -> {
-                    animations.get("walkLeft").setIndex(1);
-                    yield animations.get("walkLeft").getCurrentFrame();
-                }
-                default -> {
-                    animations.get("walkRight").setIndex(1);
-                    yield animations.get("walkRight").getCurrentFrame();
-                }
-            };
+            Animation anim = getActiveAnimation();
+            anim.setIndex(1);
+            image = anim.getCurrentFrame();
         }
 
         g.drawImage(image, renderX, renderY, width, height, null);
     }
 
-    public Rectangle getInteractionZone(int scaledTileWidth, int scaledTileHeight) {
+    public Rectangle getInteractionZone() {
         int range = (npcData != null) ? npcData.getInteractionRange() : 1;
+        int cellX = gridX * moveTileW;
+        int cellY = gridY * moveTileH;
         return switch (entityDirection) {
-            case DOWN  -> new Rectangle((int) x, (int) y + scaledTileHeight, scaledTileWidth, scaledTileHeight * range);
-            case UP    -> new Rectangle((int) x, (int) y - scaledTileHeight * range, scaledTileWidth, scaledTileHeight * range);
-            case LEFT  -> new Rectangle((int) x - scaledTileWidth * range, (int) y, scaledTileWidth * range, scaledTileHeight);
-            case RIGHT -> new Rectangle((int) x + scaledTileWidth, (int) y, scaledTileWidth * range, scaledTileHeight);
+            case DOWN  -> new Rectangle(cellX, cellY + moveTileH, moveTileW, moveTileH * range);
+            case UP    -> new Rectangle(cellX, cellY - moveTileH * range, moveTileW, moveTileH * range);
+            case LEFT  -> new Rectangle(cellX - moveTileW * range, cellY, moveTileW * range, moveTileH);
+            case RIGHT -> new Rectangle(cellX + moveTileW, cellY, moveTileW * range, moveTileH);
         };
     }
 
     @Override
     public Rectangle getBounds(boolean isCollidingEntity) {
-        int borderX, borderY, borderWidth, borderHeight;
+        bounds.setBounds(gridX * moveTileW, gridY * moveTileH, moveTileW, moveTileH);
+        return bounds;
+    }
 
-        if (!isCollidingEntity) {
-            borderX     = (int) x + 15;
-            borderY     = (int) y + (height / 2) + 5;
-            borderWidth = (width / 2) + 5;
-            borderHeight = (height / 2) - 5;
-        } else {
-            borderX     = (int) x + 10;
-            borderY     = (int) y + (height / 2) - 15;
-            borderWidth = (width / 2) + 15;
-            borderHeight = (height / 2) + 15;
-        }
-
-        return new Rectangle(borderX, borderY, borderWidth, borderHeight);
+    private Animation getActiveAnimation() {
+        return switch (entityDirection) {
+            case UP    -> animations.get("walkUp");
+            case DOWN  -> animations.get("walkDown");
+            case LEFT  -> animations.get("walkLeft");
+            case RIGHT -> animations.get("walkRight");
+        };
     }
 }
