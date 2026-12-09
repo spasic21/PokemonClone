@@ -76,7 +76,8 @@ These make the game feel like an actual game. Build in roughly this order.
 - Battle move animations: `MoveAnimationEvent` between damage text and `HPAnimationEvent`; start simple (screen flash for special, shake for physical), add per-move sprites later
 
 ### Pokemon Progression
-- **Evolution**: evolution data in database (evolves-into species, trigger: level/item/trade); check on level-up; evolution screen with animation and stat recalculation
+- **Level-up battle event**: when a Pokemon levels up mid-battle, pause the exp bar and queue a `BattleEvent` showing "X grew to level N!" plus a stat-gain popup (old → new for each stat); hook point is the TODO in `ExpAnimationEvent.update()` — capture stats before `recalculateStats()`, then queue the event; multiple level-ups from one exp gain should each show their own popup; this is also where move learning (below) gets triggered
+- **Evolution**: evolution data in database (evolves-into species, trigger: level/item/trade); check on level-up; evolution screen with animation and stat recalculation; in-battle level-ups should only *flag* the Pokemon for evolution, and the evolution sequence runs after the battle ends (mainline behaviour); B to cancel
 - **Move learning on level-up**: check if new move available at new level; if 4 moves already known, show "learn/forget" selection screen
 - **Shiny Pokemon**: `shiny` field already exists; wire up 1/8192 random roll on generation; alternate sprite if shiny sprite sheets added
 - **Gender**: `gender` field already exists; assign on generation using species gender ratio; display on summary screen
@@ -160,9 +161,11 @@ These make the game feel like an actual game. Build in roughly this order.
 - **Haircut/grooming NPC**: pay fee, select party Pokemon; raises friendship by fixed amount
 
 ### Procedural World Generation (Hybrid)
+**Status: deferred and undecided.** Core Pokemon game basics come first. Still deciding whether to do this at all, because it would change the overall style of the game (generated wilderness instead of a designed region).
+
 No mainline Pokemon game has done this. The world wilderness is procedurally generated; towns, gyms, and story-critical locations are hand-crafted anchors placed within it. Inspired by Core Keeper's biome approach.
 
-**Architecture decision**: commit to this early — hand-crafting more Tiled maps before switching to proc gen wastes that work. Replaces `TileMapLoader` for the overworld; town/dungeon interiors can still use Tiled JSON.
+**Architecture note**: if this goes ahead, overworld Tiled maps would be replaced, so keep hand-crafted overworld maps small (one town plus a route or two) until the decision is made. Town/building interiors are safe either way. If adopted, it replaces `TileMapLoader` for the overworld; town/dungeon interiors can still use Tiled JSON.
 
 #### Generation Approach
 - **Perlin/Simplex noise** to define biome regions (height + moisture map → biome type)

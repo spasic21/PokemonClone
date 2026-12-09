@@ -89,6 +89,8 @@ public class PokemonGenerator {
                 databasePokemon.getBackSprite().getWidth(),
                 databasePokemon.getBackSprite().getHeight()));
 
+        // Copy so the instance never shares the database template's list (PokemonBaseStat is an immutable record).
+        pokemon.setBaseStats(List.copyOf(databasePokemon.getBaseStats()));
         pokemon.setExpType(databasePokemon.getExpType());
         pokemon.setExpYield(databasePokemon.getExpYield());
         pokemon.setPokemonMovesList(setMoves(pokemon));

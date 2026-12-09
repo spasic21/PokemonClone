@@ -2,14 +2,14 @@
 
 **Part of claude.md instructions for Sonnet/Opus**
 
-**Focus on Proc Gen First**
+**Focus on core Pokemon game basics first. Proc gen (see `planned_features.md`) comes later.**
 
-## Proc Gen Prerequisites
+## Core Game Basics
 
-Work through these in order before starting the map generator. Each step unblocks the next.
+Work through these in order. Each step unblocks the next. They are also the prerequisites for proc gen when that work starts.
 
-### Hard Blockers
-*Proc gen cannot function without these.*
+### Foundations
+*Trainers, healing, and progression can't work without these.*
 
 1. **EventFlags class** — `Set<String>` boolean flags + `Map<String, Integer>` integer variables; centralize all flag ID strings as constants; needed by trainer defeat tracking and every story trigger; build this first — it's cheap and painful to retrofit
    - `src/framework/EventFlags.java` (new file)
@@ -28,10 +28,11 @@ Work through these in order before starting the map generator. Each step unblock
 4. **Static town with Pokemon Center** — routes need to connect to something; Nurse Joy NPC restores all HP and PP across the party; without healing, multi-route exploration and proc gen routes with trainers are untestable
    - Add a town map (Tiled) with a Pokemon Center building
    - Nurse Joy: special NPC type, no trainerId, triggers heal dialogue + full party restore on J-press
-   - Healing: iterate `handler.getPokemonParty()`, restore `currentHealth = maxHealth` and all move `currentPP = maxPP`
+   - Healing: iterate `handler.getPokemonParty()` and call `Pokemon.fullHeal()` (already exists — restores HP, PP, clears fainted)
+   - **Also replace the battle-loss stopgap**: losing currently heals in place (`BattleLoss` branch in `BattleKeyInput.keyReleased()`); change it to whiteout → warp to last-visited Pokemon Center (needs a "last Pokemon Center" location saved on each visit)
 
-### Loop-Breakers
-*Proc gen works but you can't meaningfully test or play through it.*
+### Core Loop
+*Without these the game can't be meaningfully played through.*
 
 5. **Save system** — without saves, proc gen maps either need a fixed seed or regenerate every launch; trainer defeat flags become meaningless across sessions; spec already in `CLAUDE.md`
    - `src/framework/SaveManager.java` (singleton)
@@ -43,11 +44,14 @@ Work through these in order before starting the map generator. Each step unblock
    - Catch rate formula (Gen 3+): `catchValue = (3 * maxHP - 2 * currentHP) * catchRate / (3 * maxHP)`
    - On catch: add to party or PC box, save to file
 
-### Nice-to-Haves (after proc gen)
+### Next Basics
+- Starter selection screen
 - Gym + badge progression
 - Shops / item usage in battle
 - Pokedex
-- Starter selection screen
+
+### Later
+- Procedural map generation, undecided whether to do it at all (see `planned_features.md` → Procedural World Generation)
 
 ---
 
@@ -64,18 +68,22 @@ Work through these in order before starting the map generator. Each step unblock
 
 Fix these when next working on the battle system. Each is a small, targeted change.
 
-1. **Battle loss is treated as a win** — `handleFaint()` sets `BattleScreenState.BattleLoss` during `setupBattleTurns()`, but `BattleKeyInput.moveSelectControls()` (`BattleKeyInput.java:124`) overwrites it with `Battle` right after; when the queue drains, `isBattleOver()` is true so the state becomes `BattleWin` and the player returns to the overworld with a fainted (0 HP) lead that starts the next battle
+1. ~~**Battle loss is treated as a win**~~ — **FIXED with a stopgap (2026-12-08)**: outcome now tracked in `BattleManager.playerLost` (separate from `BattleScreenState`); on loss the party is fully healed in place (`Pokemon.fullHeal()`) and the player returns to the overworld where they stood. **⚠ TEMPORARY — replace once the Pokemon Center exists (Core Game Basics #4)**: whiteout should warp to the last-visited Pokemon Center; the stopgap is the `BattleLoss` branch in `BattleKeyInput.keyReleased()`. Original issue: `handleFaint()` sets `BattleScreenState.BattleLoss` during `setupBattleTurns()`, but `BattleKeyInput.moveSelectControls()` (`BattleKeyInput.java:124`) overwrites it with `Battle` right after; when the queue drains, `isBattleOver()` is true so the state becomes `BattleWin` and the player returns to the overworld with a fainted (0 HP) lead that starts the next battle
    - **Fix**: only set `Battle` if `setupBattleTurns()` didn't already end the battle; add a real `BattleLoss` flow (whiteout / heal / return to Pokemon Center)
    - **Test**: level-5 Pokemon vs level-16 wild Pokemon, let it faint — must not reach `BattleWin`
 
-2. **Stats never increase on level-up** — `PokemonGenerator.generatePokemon()` reads `databasePokemon.getBaseStats()` but never copies them onto the instance, so `Pokemon.recalculateStats()` exits early (`baseStats == null`)
+2. ~~**Stats never increase on level-up**~~ — **FIXED (2026-12-08)**: `PokemonGenerator.generatePokemon()` now copies base stats onto the instance. Original issue: `PokemonGenerator.generatePokemon()` reads `databasePokemon.getBaseStats()` but never copies them onto the instance, so `Pokemon.recalculateStats()` exits early (`baseStats == null`)
    - **Fix**: `pokemon.setBaseStats(List.copyOf(databasePokemon.getBaseStats()))` (`PokemonBaseStat` is a record, so a list copy is enough)
    - **Formula impact**: none — enables the existing Gen 3+ stat formula on level-up
    - **Test**: gain a level, confirm max HP / Attack / etc. increase and current HP rises by the max HP delta
 
-3. **0-PP moves can still be used** — `BattleManager.setupBattleTurns()` / `battleTurn()` never check the player's move PP; `currentPowerPoints` goes negative (trainer AI already checks PP)
+3. ~~**0-PP moves can still be used**~~ — **FIXED (2026-12-08)**: 0-PP moves are blocked with "There's no PP left for this move!"; Fight with no PP left goes straight to Struggle. Struggle is Gen 4+ for both sides (typeless, 50 power, physical, no PP, recoil = 1/4 user's max HP; double faint → Struggle user wins, Gen 5+). Side fixes: `HPAnimationEvent` resolves target HP when it starts (multiple hits per turn chain correctly); faint checks use projected HP; trainer AI only Struggles when no move has PP. Follow-up: the no-PP message returns to the battle options menu instead of the move menu. Original issue: `BattleManager.setupBattleTurns()` / `battleTurn()` never check the player's move PP; `currentPowerPoints` goes negative (trainer AI already checks PP)
    - **Fix**: block selection of 0-PP moves in `BattleKeyInput.moveSelectControls()`; fall back to Struggle when all moves are at 0 PP
    - **Test**: drain a move's PP, confirm it can't be selected and PP never goes below 0
 
-4. **Fainted sprite stays displaced in later battles** — `PokemonFaintEvent` moves the back sprite's `endY` down; `BattleManager.init()` resets `alpha` but not `endY`/position, so a Pokemon that fainted once renders off-position in every later battle
+4. ~~**Fainted sprite stays displaced in later battles**~~ — **FIXED (2026-12-08)**: `PokemonBackSprite.resetBattlePosition()` called from `BattleManager.init()`. Original issue: `PokemonFaintEvent` moves the back sprite's `endY` down; `BattleManager.init()` resets `alpha` but not `endY`/position, so a Pokemon that fainted once renders off-position in every later battle
    - **Fix**: reset the player back sprite's position fields in `BattleManager.init()` (same way the trainer front sprite is reset)
+
+5. **Fainted lead keeps battling if another party member is healthy** — `BattleManager.resolveFaint()` only ends the battle when the whole party has fainted, but nothing ever sends out the next Pokemon; with the default 2-Pokemon party, a fainted lead returns to `BattleOptionSelect` at 0 HP and can keep attacking. This also means the battle-loss path is unreachable with the current hardcoded party
+   - **Decision (2026-12-08)**: no auto-send. When the lead faints, the player chooses which party Pokemon to send out (mainline behaviour). **Blocked on** the in-battle party selection screen (shared with Group 1 #2, battle menu option 2 / Pokemon switching); also make sure the next battle doesn't lead with a fainted Pokemon
+   - **Test**: 2-Pokemon party, let the lead faint — must not be able to select Fight with the fainted Pokemon

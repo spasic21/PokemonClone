@@ -38,6 +38,15 @@ public class BattleKeyInput extends KeyInput {
         } else if (battleManager.getBattleScreenState() == BattleManager.BattleScreenState.BattleWin) {
             handler.getGame().getMusicManager().resumeLocationMusic();
             handler.setNextTransition(1, GameState.Game);
+        } else if (battleManager.getBattleScreenState() == BattleManager.BattleScreenState.BattleLoss) {
+            // TEMPORARY: heal in place and return to the overworld.
+            // Replace with a whiteout to the last Pokemon Center once one exists (see docs/fixes_high.md).
+            for (Pokemon pokemon : handler.getPokemonParty()) {
+                pokemon.fullHeal();
+            }
+
+            handler.getGame().getMusicManager().resumeLocationMusic();
+            handler.setNextTransition(1, GameState.Game);
         }
     }
 
@@ -75,7 +84,12 @@ public class BattleKeyInput extends KeyInput {
             SoundManager.playSound("ButtonSound");
         } else if (keyCode == KeyEvent.VK_J) {
             if (battleOptionId == 1) {
-                battleManager.setBattleScreenState(BattleManager.BattleScreenState.MoveSelect);
+                if (battleManager.playerHasUsableMove()) {
+                    battleManager.setBattleScreenState(BattleManager.BattleScreenState.MoveSelect);
+                } else {
+                    // No PP left on any move: skip the move menu and Struggle (mainline behaviour).
+                    startTurn();
+                }
             } else if (battleOptionId == 4) {
                 SoundManager.playSound("RunningAwaySound");
                 handler.getGame().setBattleStarted(false);
@@ -119,9 +133,14 @@ public class BattleKeyInput extends KeyInput {
 
             SoundManager.playSound("ButtonSound");
         } else if (keyCode == KeyEvent.VK_J) {
-            battleManager.setupBattleTurns();
-            battleManager.setCurrentEvent(battleManager.getBattleEventQueue().poll());
-            battleManager.setBattleScreenState(BattleManager.BattleScreenState.Battle);
+            int selectedMove = Math.min(moveOptionId - 1, numMove - 1);
+
+            if (playerPokemon.getMove(selectedMove).getCurrentPowerPoints() > 0) {
+                startTurn();
+            } else {
+                battleManager.showMessage("There's no PP left for this move!");
+            }
+
             SoundManager.playSound("ButtonSound");
         } else if (keyCode == KeyEvent.VK_K) {
             battleManager.setBattleScreenState(BattleManager.BattleScreenState.BattleOptionSelect);
@@ -129,6 +148,12 @@ public class BattleKeyInput extends KeyInput {
         }
 
         battleManager.setMoveSelectId(moveOptionId);
+    }
+
+    private void startTurn() {
+        battleManager.setupBattleTurns();
+        battleManager.setCurrentEvent(battleManager.getBattleEventQueue().poll());
+        battleManager.setBattleScreenState(BattleManager.BattleScreenState.Battle);
     }
 
     private void progressControls(int keyCode) {
@@ -150,7 +175,9 @@ public class BattleKeyInput extends KeyInput {
             if (battleManager.getBattleScreenState() == BattleManager.BattleScreenState.Battle) {
                 if (battleManager.getBattleEventQueue().isEmpty() && battleManager.getCurrentEvent() == null) {
                     if (battleManager.isBattleOver()) {
-                        battleManager.setBattleScreenState(BattleManager.BattleScreenState.BattleWin);
+                        battleManager.setBattleScreenState(battleManager.isPlayerLost()
+                                ? BattleManager.BattleScreenState.BattleLoss
+                                : BattleManager.BattleScreenState.BattleWin);
                     } else {
                         battleManager.setBattleScreenState(BattleManager.BattleScreenState.BattleOptionSelect);
                     }

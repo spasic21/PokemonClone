@@ -7,12 +7,15 @@ import java.awt.image.BufferedImage;
 
 public class PokemonBackSprite extends Sprite {
 
+    // Resting on-screen position of the player's Pokemon in battle.
+    private static final int BATTLE_X = 167;
+    private static final int BATTLE_Y = 313;
+
     private BufferedImage sprite;
 
     public PokemonBackSprite(int id, int column, int row, int width, int height) {
         super(column, row, width, height);
-        this.endX = 167;
-        this.endY = 313;
+        resetBattlePosition();
 
         SpriteSheet spriteSheet;
 
@@ -23,6 +26,13 @@ public class PokemonBackSprite extends Sprite {
         }
 
         sprite = spriteSheet.grabImage(column, row, width, height);
+    }
+
+    /** Restores the resting battle position and full opacity (undoes PokemonFaintEvent's slide/fade). */
+    public void resetBattlePosition() {
+        this.endX = BATTLE_X;
+        this.endY = BATTLE_Y;
+        this.alpha = 1.0f;
     }
 
     public BufferedImage getSprite() {

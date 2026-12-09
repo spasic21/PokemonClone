@@ -401,6 +401,19 @@ public class Pokemon {
         }
     }
 
+    /**
+     * Restores full HP, clears the fainted flag, and restores all move PP.
+     * Used by the temporary battle-loss heal; the Pokemon Center will reuse this.
+     */
+    public void fullHeal() {
+        currentHealth = maxHealth;
+        fainted = false;
+
+        for (PokemonMove move : pokemonMovesList) {
+            move.setCurrentPowerPoints(move.getMaxPowerPoints());
+        }
+    }
+
     public PokemonFrontSprite getFrontSprite() {
         return frontSprite;
     }
