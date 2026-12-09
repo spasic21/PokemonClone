@@ -5,3 +5,6 @@ out/
 *.iml
 
 .vscode/
+
+# Claude Code project instructions (local only)
+CLAUDE.md
