@@ -114,8 +114,10 @@ public class Game implements Runnable {
         preloadMusic();
 
         window.getCanvas().addKeyListener(gameKeyInput);
-        databaseLoaded = true;
+        // Set the first transition before the volatile write so the game thread is guaranteed
+        // to see the new gameState once it observes databaseLoaded == true.
         handler.setNextTransition(1, GameState.Game);
+        databaseLoaded = true;
     }
 
     public synchronized void start() {
@@ -235,6 +237,13 @@ public class Game implements Runnable {
             case PokemonMenu -> pokemonMenuScreen.update();
             case PokemonSummary -> pokemonSummaryScreen.update();
             case Bag -> bagScreen.update();
+        }
+
+        // Dispatch queued key events on the game thread, after this tick's state setup
+        // (e.g. battle init) so handlers never see a half-initialised screen.
+        // Reading the volatile databaseLoaded first guarantees gameKeyInput is fully published.
+        if (databaseLoaded) {
+            gameKeyInput.processInput();
         }
     }
 

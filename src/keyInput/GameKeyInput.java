@@ -6,6 +6,7 @@ import framework.enums.GameState;
 
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class GameKeyInput extends KeyAdapter {
 
@@ -36,17 +37,46 @@ public class GameKeyInput extends KeyAdapter {
         this.dialogueKeyInput = new DialogueKeyInput(handler);
     }
 
+    // AWT delivers key events on the Event Dispatch Thread, but all game state is owned by the
+    // game loop thread. Events are queued here and dispatched from Game.update() via processInput(),
+    // so key handlers never race with update()/render().
+    private final ConcurrentLinkedQueue<KeyEvent> pendingEvents = new ConcurrentLinkedQueue<>();
+
+    @Override
     public void keyPressed(KeyEvent e) {
-        if (handler.getGame().getGameState() == GameState.Game) {
-            playerKeyInput.keyPressed(e);
-        }
+        pendingEvents.offer(e);
     }
 
+    @Override
     public void keyReleased(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
             System.exit(0);
         }
 
+        pendingEvents.offer(e);
+    }
+
+    /**
+     * Dispatches all key events queued since the last call. Must only be called from the game loop thread.
+     */
+    public void processInput() {
+        KeyEvent e;
+        while ((e = pendingEvents.poll()) != null) {
+            if (e.getID() == KeyEvent.KEY_PRESSED) {
+                dispatchKeyPressed(e);
+            } else if (e.getID() == KeyEvent.KEY_RELEASED) {
+                dispatchKeyReleased(e);
+            }
+        }
+    }
+
+    private void dispatchKeyPressed(KeyEvent e) {
+        if (handler.getGame().getGameState() == GameState.Game) {
+            playerKeyInput.keyPressed(e);
+        }
+    }
+
+    private void dispatchKeyReleased(KeyEvent e) {
         switch (handler.getGame().getGameState()) {
             case Game -> playerKeyInput.keyReleased(e);
             case Battle -> battleKeyInput.keyReleased(e);
